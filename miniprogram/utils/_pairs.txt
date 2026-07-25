@@ -1,0 +1,38 @@
+  _buildCrossRelayPairs() {
+    const pairs = []
+
+    // single×single — 5 pairs covering r1-r5 chain
+    pairs.push([singleOn(1), singleOff(2), 's:r1-on×s:r2-off'])
+    pairs.push([singleOff(2), singleOn(3), 's:r2-off×s:r3-on'])
+    pairs.push([singleOn(3), singleOff(4), 's:r3-on×s:r4-off'])
+    pairs.push([singleOff(4), singleOn(5), 's:r4-off×s:r5-on'])
+    pairs.push([singleOn(5), singleOff(1), 's:r5-on×s:r1-off'])
+
+    // batch × single — 5 pairs (one per relay, both directions)
+    for (const r of RELAYS) {
+      pairs.push([batchOn(), singleOff(r), `batch-on×s:r${r}-off`])
+      pairs.push([singleOff(r), batchOn(), `s:r${r}-off×batch-on`])
+    }
+
+    // single × timer different relay — 5+5
+    for (const r of RELAYS) {
+      const other = r === 5 ? 1 : r + 1
+      pairs.push([singleOff(r), timerOn(other), `s:r${r}-off×t:r${other}-on`])
+      pairs.push([singleOn(r), timerOff(other), `s:r${r}-on×t:r${other}-off`])
+    }
+
+    // batch × timer — 5+5
+    for (const r of RELAYS) {
+      pairs.push([batchOn(), timerOff(r), `batch-on×t:r${r}-off`])
+      pairs.push([batchOff(), timerOn(r), `batch-off×t:r${r}-on`])
+    }
+
+    // timer × timer — 5+5 cross-relay
+    pairs.push([timerOn(1), timerOff(3), 't:r1-on×t:r3-off'])
+    pairs.push([timerOff(1), timerOn(3), 't:r1-off×t:r3-on'])
+    pairs.push([timerOn(2), timerOff(4), 't:r2-on×t:r4-off'])
+    pairs.push([timerOff(2), timerOn(4), 't:r2-off×t:r4-on'])
+    pairs.push([timerOn(3), timerOff(5), 't:r3-on×t:r5-off'])
+
+    return pairs
+  }

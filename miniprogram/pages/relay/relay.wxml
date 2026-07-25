@@ -1,19 +1,17 @@
 <!--
   继电器控制主页面
-  包含：全局状态栏、断网提示、继电器卡片列表、全局操作按钮
+  三层架构：页面(渲染) → relayStore(状态机) + timerManager(定时) + mqttService(通信)
 -->
 <view class="relay-control-page">
   <!-- 顶部：全局连接状态 -->
   <view class="global-status">
     <view class="status-panel">
       <view class="panel-row">
-        <!-- 连接状态指示器 -->
         <view class="connection-indicator {{connectionClass}}">
           <view class="indicator-dot"></view>
           <text class="indicator-text">MQTT {{connectionText}}</text>
         </view>
 
-        <!-- 统计信息 -->
         <view class="stats">
           <view class="stat-item">
             <text class="stat-value">{{onlineCount}}</text>
@@ -36,6 +34,19 @@
       <view class="sim-buttons">
         <button class="sim-btn" bindtap="simulateDisconnect" disabled="{{!isConnected}}">模拟断开</button>
         <button class="sim-btn" bindtap="simulateReconnect" disabled="{{isConnected}}">模拟重连</button>
+        <button class="sim-btn" bindtap="manualSync" disabled="{{!isConnected}}">手动同步</button>
+        <view class="weak-net-toggle">
+          <text class="weak-net-label">弱网模拟</text>
+          <switch checked="{{weakNetwork}}" bindchange="toggleWeakNetwork" color="#f59e0b" />
+        </view>
+      </view>
+
+      <!-- 固定复现场景（开发测试用） -->
+      <view class="scenario-panel">
+        <text class="scenario-title">弱网回归测试</text>
+        <view class="scenario-buttons">
+          <button class="scenario-btn scenario-btn-primary" bindtap="runFullRegression">5路3轮回归（336场景）</button>
+        </view>
       </view>
     </view>
   </view>
@@ -48,7 +59,7 @@
 
   <!-- 继电器卡片列表 -->
   <view class="relay-list">
-    <view 
+    <view
       class="relay-card {{relay.isOn && relay.isOnline ? 'is-on' : ''}} {{!relay.isOn && relay.isOnline ? 'is-off' : ''}} {{!relay.isOnline ? 'is-offline' : ''}}"
       wx:for="{{relays}}"
       wx:key="id"
@@ -68,13 +79,12 @@
                 <text>{{relay.isOnline ? '在线' : '离线'}}</text>
               </view>
               <view class="status-badge {{!relay.isOnline ? 'badge-offline' : (relay.isOn ? 'badge-on' : 'badge-off')}}">
-                <text>{{relay.isOn ? '已开启' : '已关闭'}}</text>
+                <text>{{relay.loading ? (relay.delivered ? '已送达待确认' : '指令发送中...') : (relay.isOn ? '已开启' : '已关闭')}}</text>
               </view>
             </view>
           </view>
         </view>
 
-        <!-- 状态图标 -->
         <view class="switch-indicator {{relay.isOnline ? (relay.isOn ? 'on' : 'off') : 'offline'}}">
           <text class="status-icon">{{relay.isOnline ? (relay.isOn ? '✓' : '✕') : '!'}}</text>
         </view>
@@ -87,7 +97,7 @@
           <text>即时控制</text>
         </view>
         <view class="control-buttons">
-          <button 
+          <button
             class="ctrl-btn on-btn {{!relay.isOnline || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -96,7 +106,7 @@
           >
             {{relay.loading && relay.loadingAction === 1 ? '...' : '开启'}}
           </button>
-          <button 
+          <button
             class="ctrl-btn off-btn {{!relay.isOnline || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -115,9 +125,8 @@
           <text>定时控制</text>
         </view>
 
-        <!-- 定时输入 -->
         <view class="timer-input-row">
-          <input 
+          <input
             class="timer-input"
             type="number"
             placeholder="输入秒数"
@@ -130,7 +139,7 @@
         </view>
 
         <view class="timer-buttons">
-          <button 
+          <button
             class="timer-btn timer-on-btn {{!relay.isOnline || relay.countdown > 0 || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -139,7 +148,7 @@
           >
             定时开启
           </button>
-          <button 
+          <button
             class="timer-btn timer-off-btn {{!relay.isOnline || relay.countdown > 0 || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -151,10 +160,10 @@
         </view>
 
         <!-- 倒计时显示 -->
-        <view class="countdown-display" wx:if="{{relay.countdown > 0}}">
-          <view class="countdown-progress-wrap">
+        <view class="countdown-display" wx:if="{{relay.countdown > 0 || relay.timerStatus === 'pending'}}">
+          <view class="countdown-progress-wrap" wx:if="{{relay.countdown > 0}}">
             <view class="countdown-progress-bg">
-              <view 
+              <view
                 class="countdown-progress-bar {{relay.timerType === 'on' ? 'bar-on' : 'bar-off'}}"
                 style="width: {{relay.timerSeconds > 0 ? (relay.countdown / relay.timerSeconds * 100) : 0}}%"
               ></view>
@@ -163,11 +172,11 @@
           <view class="countdown-detail">
             <view class="countdown-left">
               <view class="countdown-type-badge {{relay.timerType === 'on' ? 'type-on' : 'type-off'}}">
-                <text>{{relay.timerType === 'on' ? '定时开启' : '定时关闭'}}</text>
+                <text>{{relay.timerStatus === 'pending' ? '等待重连执行' : (relay.timerType === 'on' ? '定时开启' : '定时关闭')}}</text>
               </view>
-              <text class="countdown-time">{{relay.formattedCountdown}}</text>
+              <text class="countdown-time" wx:if="{{relay.countdown > 0}}">{{relay.formattedCountdown}}</text>
             </view>
-            <button 
+            <button
               class="cancel-btn"
               bindtap="handleClearTimer"
               data-relay-id="{{relay.id}}"
@@ -187,14 +196,14 @@
       <text class="actions-label">全局操作</text>
     </view>
     <view class="actions-buttons">
-      <button 
+      <button
         class="action-btn on-btn {{!isConnected || allOn ? 'disabled' : ''}}"
         bindtap="turnAllOn"
         disabled="{{!isConnected || allOn || globalLoading}}"
       >
         {{globalLoading ? '...' : '全部开启'}}
       </button>
-      <button 
+      <button
         class="action-btn off-btn {{!isConnected || allOff ? 'disabled' : ''}}"
         bindtap="turnAllOff"
         disabled="{{!isConnected || allOff || globalLoading}}"
@@ -204,8 +213,42 @@
     </view>
   </view>
 
-  <!-- 底部说明 -->
+  <!-- 回归测试日志 -->
+  <view class="log-panel" wx:if="{{scenarioLog.length > 0}}">
+    <view class="log-header">回归测试日志</view>
+    <scroll-view scroll-y class="log-scroll">
+      <view wx:for="{{scenarioLog}}" wx:key="*this" class="log-line">{{item}}</view>
+    </scroll-view>
+  </view>
+
+  <!-- 操作历史 -->
+  <view class="log-panel" wx:if="{{history.length > 0}}">
+    <view class="log-header">操作历史（最近30条）</view>
+    <scroll-view scroll-y class="log-scroll">
+      <view wx:for="{{history}}" wx:key="t" class="log-line">
+        [{{item.type}}] seq={{item.seq || '-'}}
+        <block wx:if="{{item.relays}}"> r{{item.relays}}</block>
+        <block wx:if="{{item.relay}}"> r{{item.relay}}</block>
+        <block wx:if="{{item.action !== undefined}}"> action={{item.action}}</block>
+        <block wx:if="{{item.isOn !== undefined}}"> → {{item.isOn ? 'ON' : 'OFF'}}</block>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 网络日志 -->
+  <view class="log-panel" wx:if="{{netLog.length > 0}}">
+    <view class="log-header">网络事件（最近30条）</view>
+    <scroll-view scroll-y class="log-scroll">
+      <view wx:for="{{netLog}}" wx:key="t" class="log-line">
+        [{{item.type}}] seq={{item.seq || '-'}}
+        <block wx:if="{{item.targets}}"> {{item.targets}}</block>
+        <block wx:if="{{item.delay !== undefined}}"> delay={{item.delay}}ms</block>
+        <block wx:if="{{item.reason}}"> {{item.reason}}</block>
+      </view>
+    </scroll-view>
+  </view>
+
   <view class="page-footer">
-    <text class="footer-text">ℹ️ 当前为模拟模式，真实对接请配置阿里云 IoT MQTT 参数</text>
+    <text class="footer-text">ℹ️ 点击"运行全量回归"执行120个两两交错场景，验证状态一致性</text>
   </view>
 </view>
