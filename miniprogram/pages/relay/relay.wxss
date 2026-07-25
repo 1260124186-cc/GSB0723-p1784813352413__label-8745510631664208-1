@@ -631,3 +631,42 @@
   background: rgba(255, 255, 255, 0.8);
   border-radius: 24rpx;
 }
+
+/* 同步中占位：拿到设备权威快照前显示，替代假的继电器卡片 */
+.sync-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 40rpx;
+  margin: 24rpx;
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.04);
+}
+
+.sync-spinner {
+  width: 64rpx;
+  height: 64rpx;
+  border: 6rpx solid #e5e7eb;
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  animation: sync-spin 0.8s linear infinite;
+}
+
+@keyframes sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sync-text {
+  margin-top: 32rpx;
+  font-size: 30rpx;
+  color: #374151;
+  font-weight: 500;
+}
+
+.sync-hint {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #9ca3af;
+}
