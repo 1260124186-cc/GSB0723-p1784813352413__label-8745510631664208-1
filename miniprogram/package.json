@@ -3,6 +3,13 @@
   "version": "1.0.0",
   "description": "继电器控制面板微信小程序 - 适配阿里云IoT平台",
   "main": "app.js",
+  "scripts": {
+    "test:repro": "node ../tests/relay.reproduce.test.js",
+    "test:fix": "node ../tests/relay.fix.test.js",
+    "test:firstframe": "node ../tests/relay.firstframe.test.js",
+    "test:lifecycle": "node ../tests/relay.lifecycle.test.js",
+    "test": "node ../tests/relay.reproduce.test.js && node ../tests/relay.fix.test.js && node ../tests/relay.firstframe.test.js && node ../tests/relay.lifecycle.test.js"
+  },
   "dependencies": {
     "mqtt": "^4.3.7"
   },

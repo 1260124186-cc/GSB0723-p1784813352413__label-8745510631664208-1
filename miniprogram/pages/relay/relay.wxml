@@ -46,9 +46,17 @@
     <text class="banner-text">设备连接已断开，请检查网络</text>
   </view>
 
-  <!-- 继电器卡片列表 -->
-  <view class="relay-list">
-    <view 
+  <!-- 同步中占位：连接成功但尚未拿到设备权威快照前，不渲染任何开关真伪，
+       避免重进页面 / 弱网首屏出现与真实设备不一致的假状态 -->
+  <view class="sync-placeholder" wx:if="{{!synced}}">
+    <view class="sync-spinner"></view>
+    <text class="sync-text">正在同步设备状态...</text>
+    <text class="sync-hint">{{isConnected ? '已连接，等待设备状态回传' : (isConnecting ? '正在连接设备' : '设备未连接')}}</text>
+  </view>
+
+  <!-- 继电器卡片列表：仅在拿到设备权威快照后渲染 -->
+  <view class="relay-list" wx:if="{{synced}}">
+    <view
       class="relay-card {{relay.isOn && relay.isOnline ? 'is-on' : ''}} {{!relay.isOn && relay.isOnline ? 'is-off' : ''}} {{!relay.isOnline ? 'is-offline' : ''}}"
       wx:for="{{relays}}"
       wx:key="id"
@@ -87,7 +95,7 @@
           <text>即时控制</text>
         </view>
         <view class="control-buttons">
-          <button 
+          <button
             class="ctrl-btn on-btn {{!relay.isOnline || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -96,7 +104,7 @@
           >
             {{relay.loading && relay.loadingAction === 1 ? '...' : '开启'}}
           </button>
-          <button 
+          <button
             class="ctrl-btn off-btn {{!relay.isOnline || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -117,7 +125,7 @@
 
         <!-- 定时输入 -->
         <view class="timer-input-row">
-          <input 
+          <input
             class="timer-input"
             type="number"
             placeholder="输入秒数"
@@ -130,7 +138,7 @@
         </view>
 
         <view class="timer-buttons">
-          <button 
+          <button
             class="timer-btn timer-on-btn {{!relay.isOnline || relay.countdown > 0 || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -139,7 +147,7 @@
           >
             定时开启
           </button>
-          <button 
+          <button
             class="timer-btn timer-off-btn {{!relay.isOnline || relay.countdown > 0 || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -154,7 +162,7 @@
         <view class="countdown-display" wx:if="{{relay.countdown > 0}}">
           <view class="countdown-progress-wrap">
             <view class="countdown-progress-bg">
-              <view 
+              <view
                 class="countdown-progress-bar {{relay.timerType === 'on' ? 'bar-on' : 'bar-off'}}"
                 style="width: {{relay.timerSeconds > 0 ? (relay.countdown / relay.timerSeconds * 100) : 0}}%"
               ></view>
@@ -167,7 +175,7 @@
               </view>
               <text class="countdown-time">{{relay.formattedCountdown}}</text>
             </view>
-            <button 
+            <button
               class="cancel-btn"
               bindtap="handleClearTimer"
               data-relay-id="{{relay.id}}"
@@ -187,17 +195,17 @@
       <text class="actions-label">全局操作</text>
     </view>
     <view class="actions-buttons">
-      <button 
-        class="action-btn on-btn {{!isConnected || allOn ? 'disabled' : ''}}"
+      <button
+        class="action-btn on-btn {{!isConnected || !synced || allOn ? 'disabled' : ''}}"
         bindtap="turnAllOn"
-        disabled="{{!isConnected || allOn || globalLoading}}"
+        disabled="{{!isConnected || !synced || allOn || globalLoading}}"
       >
         {{globalLoading ? '...' : '全部开启'}}
       </button>
-      <button 
-        class="action-btn off-btn {{!isConnected || allOff ? 'disabled' : ''}}"
+      <button
+        class="action-btn off-btn {{!isConnected || !synced || allOff ? 'disabled' : ''}}"
         bindtap="turnAllOff"
-        disabled="{{!isConnected || allOff || globalLoading}}"
+        disabled="{{!isConnected || !synced || allOff || globalLoading}}"
       >
         {{globalLoading ? '...' : '全部关闭'}}
       </button>

@@ -78,6 +78,12 @@ class MqttService {
     this.onError = null
     /** @type {number|null} 模拟心跳定时器 */
     this._heartbeatTimer = null
+    /**
+     * @type {number} 状态上报单调递增序号。
+     * 每次设备状态发生变化都会自增，并随上报一起发出。
+     * 消费方据此丢弃「乱序/重放」的旧上报，避免旧状态把新状态写回。
+     */
+    this._seq = 0
     /** @type {object} 模拟的继电器状态 */
     this._simulatedState = {
       RelaySwitch_1: 0,
@@ -87,6 +93,21 @@ class MqttService {
       RelaySwitch_5: 0,
       Online: true
     }
+  }
+
+  /**
+   * 向消费方发出一条带单调序号的状态上报。
+   * 真实设备的每次属性变更也应携带递增的版本/时间戳，这里用 _seq 模拟。
+   * @param {object} [opts]
+   * @param {object} [opts.extra] 额外覆盖字段（如 Online）
+   * @param {boolean} [opts.isSnapshot] 是否为「权威全量快照」。
+   *   连接/重连后设备对 get 请求的响应即为快照，消费方据此完成首屏 hydrate。
+   */
+  _emitState(opts = {}) {
+    const { extra, isSnapshot = false } = opts
+    this._seq += 1
+    const report = { ...this._simulatedState, ...extra, seq: this._seq, isSnapshot }
+    this.onStatusChange?.(report)
   }
 
   /**
@@ -179,9 +200,9 @@ class MqttService {
         this.onConnectionChange?.(true)
         console.log('[MQTT-模拟] 连接成功')
 
-        // 模拟初始状态上报
+        // 模拟初始状态上报（连接后的权威快照，供首屏 hydrate）
         setTimeout(() => {
-          this.onStatusChange?.({ ...this._simulatedState })
+          this._emitState({ isSnapshot: true })
         }, 500)
 
         // 启动模拟心跳（每 30 秒检查一次连接）
@@ -270,8 +291,8 @@ class MqttService {
         this._simulatedState[`RelaySwitch_${relayId}`] = action
         console.log(`[MQTT-模拟] 继电器${relayId} 已${action === 1 ? '开启' : '关闭'}`)
 
-        // 触发状态更新回调
-        this.onStatusChange?.({ ...this._simulatedState })
+        // 触发状态更新回调（携带单调序号）
+        this._emitState()
         resolve(true)
       }, delay)
     })
@@ -316,7 +337,7 @@ class MqttService {
           for (let i = 1; i <= 5; i++) {
             this._simulatedState[`RelaySwitch_${i}`] = action
           }
-          this.onStatusChange?.({ ...this._simulatedState })
+          this._emitState()
           resolve(true)
         }, delay)
       })
@@ -355,7 +376,9 @@ class MqttService {
       setTimeout(() => {
         this.connected = true
         this.onConnectionChange?.(true)
-        this.onStatusChange?.({ ...this._simulatedState })
+        // 重连后设备重新上报「当前权威状态」，作为快照携带最新序号，
+        // 消费方会以此为准做一次全量对齐（而非被旧的乱序消息误导）。
+        this._emitState({ isSnapshot: true })
         console.log('[MQTT-模拟] 重连成功')
       }, 1500)
     }
