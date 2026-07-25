@@ -1,0 +1,633 @@
+/**
+ * 继电器控制页面样式
+ * 微信小程序风格 UI - 优化版
+ */
+
+/* 页面容器 */
+.relay-control-page {
+  min-height: 100vh;
+  padding: 24rpx;
+  padding-bottom: 80rpx;
+  box-sizing: border-box;
+}
+
+/* ============================
+   全局状态栏
+   ============================ */
+.global-status {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 8rpx 32rpx rgba(102, 126, 234, 0.35);
+  color: #fff;
+  overflow: hidden;
+}
+
+.status-panel {
+  padding: 32rpx;
+}
+
+.panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* 连接状态指示器 */
+.connection-indicator {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 24rpx;
+  border-radius: 32rpx;
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.indicator-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  margin-right: 12rpx;
+}
+
+.connection-indicator.connected {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.connection-indicator.connected .indicator-dot {
+  background: #4ade80;
+  box-shadow: 0 0 12rpx rgba(74, 222, 128, 0.8);
+}
+
+.connection-indicator.disconnected {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.connection-indicator.disconnected .indicator-dot {
+  background: #f87171;
+  box-shadow: 0 0 12rpx rgba(248, 113, 113, 0.8);
+}
+
+.connection-indicator.connecting {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.connection-indicator.connecting .indicator-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 12rpx rgba(251, 191, 36, 0.8);
+}
+
+/* 统计信息 */
+.stats {
+  display: flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 16rpx;
+  padding: 12rpx 8rpx;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 24rpx;
+}
+
+.stat-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.stat-value.text-success {
+  color: #4ade80;
+}
+
+.stat-label {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.7);
+  margin-top: 4rpx;
+}
+
+.stat-divider {
+  width: 1rpx;
+  height: 40rpx;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 模拟操作按钮 */
+.sim-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 20rpx;
+  margin-top: 24rpx;
+}
+
+.sim-btn {
+  font-size: 24rpx;
+  padding: 14rpx 32rpx;
+  background: rgba(255, 255, 255, 0.95);
+  color: #4b5563;
+  border-radius: 32rpx;
+  border: none;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.sim-btn[disabled] {
+  background: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* ============================
+   断网提示横幅
+   ============================ */
+.disconnect-banner {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 28rpx;
+  background: linear-gradient(135deg, #fef2f2, #fee2e2);
+  border: 2rpx solid #fecaca;
+  border-radius: 16rpx;
+  margin-bottom: 24rpx;
+  color: #dc2626;
+  font-size: 26rpx;
+  font-weight: 500;
+}
+
+.banner-icon {
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+/* ============================
+   继电器卡片列表
+   ============================ */
+.relay-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.relay-card {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 28rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+  border: 2rpx solid #f3f4f6;
+  transition: all 0.3s ease;
+}
+
+.relay-card.is-on {
+  border-color: #bbf7d0;
+  background: linear-gradient(135deg, #fff 0%, #f0fdf4 100%);
+  box-shadow: 0 4rpx 20rpx rgba(34, 197, 94, 0.12);
+}
+
+.relay-card.is-off {
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fff 0%, #fef2f2 100%);
+}
+
+.relay-card.is-offline {
+  border-color: #e5e7eb;
+  background: #f9fafb;
+  opacity: 0.75;
+}
+
+/* 卡片头部 */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24rpx;
+  padding-bottom: 20rpx;
+  border-bottom: 2rpx solid #f3f4f6;
+}
+
+.relay-identity {
+  display: flex;
+  align-items: center;
+}
+
+.relay-number {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 20rpx;
+}
+
+.relay-number.on {
+  background: linear-gradient(135deg, #22c55e, #4ade80);
+  box-shadow: 0 6rpx 20rpx rgba(34, 197, 94, 0.4);
+}
+
+.relay-number.off {
+  background: linear-gradient(135deg, #ef4444, #f87171);
+  box-shadow: 0 6rpx 20rpx rgba(239, 68, 68, 0.35);
+}
+
+.relay-number.offline {
+  background: linear-gradient(135deg, #9ca3af, #d1d5db);
+  box-shadow: 0 6rpx 16rpx rgba(156, 163, 175, 0.3);
+}
+
+.number-text {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #fff;
+}
+
+.relay-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.relay-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2937;
+  margin-bottom: 8rpx;
+}
+
+.relay-status {
+  display: flex;
+  gap: 10rpx;
+}
+
+/* 状态徽标 */
+.status-badge {
+  display: flex;
+  align-items: center;
+  font-size: 20rpx;
+  font-weight: 500;
+  padding: 4rpx 12rpx;
+  border-radius: 12rpx;
+}
+
+.badge-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  margin-right: 6rpx;
+}
+
+.status-badge.badge-online {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.status-badge.badge-online .badge-dot {
+  background: #16a34a;
+}
+
+.status-badge.badge-offline {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.status-badge.badge-offline .badge-dot {
+  background: #9ca3af;
+}
+
+.status-badge.badge-on {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.status-badge.badge-off {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+/* 状态图标 */
+.switch-indicator {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.switch-indicator.on {
+  background: #dcfce7;
+}
+
+.switch-indicator.off {
+  background: #fee2e2;
+}
+
+.switch-indicator.offline {
+  background: #f3f4f6;
+}
+
+.status-icon {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.switch-indicator.on .status-icon {
+  color: #16a34a;
+}
+
+.switch-indicator.off .status-icon {
+  color: #dc2626;
+}
+
+.switch-indicator.offline .status-icon {
+  color: #9ca3af;
+}
+
+/* ============================
+   卡片区域通用
+   ============================ */
+.card-section + .card-section {
+  margin-top: 20rpx;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  font-size: 24rpx;
+  color: #6b7280;
+  font-weight: 500;
+  margin-bottom: 16rpx;
+}
+
+.section-icon {
+  font-size: 24rpx;
+  margin-right: 8rpx;
+}
+
+/* ============================
+   即时控制区
+   ============================ */
+.control-buttons {
+  display: flex;
+  gap: 16rpx;
+}
+
+.ctrl-btn {
+  flex: 1;
+  height: 80rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  border-radius: 14rpx;
+  border: none;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.2);
+}
+
+.ctrl-btn.on-btn {
+  background: linear-gradient(135deg, #16a34a, #22c55e);
+  box-shadow: 0 4rpx 16rpx rgba(34, 197, 94, 0.35);
+}
+
+.ctrl-btn.off-btn {
+  background: linear-gradient(135deg, #b91c1c, #dc2626);
+  box-shadow: 0 4rpx 16rpx rgba(185, 28, 28, 0.4);
+}
+
+.ctrl-btn.disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+/* ============================
+   定时控制区
+   ============================ */
+.timer-section {
+  background: #f8fafc;
+  border-radius: 16rpx;
+  padding: 20rpx;
+}
+
+.timer-input-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16rpx;
+  background: #fff;
+  border-radius: 12rpx;
+  padding: 0 20rpx;
+  border: 2rpx solid #e5e7eb;
+  height: 72rpx;
+}
+
+.timer-input {
+  flex: 1;
+  height: 100%;
+  font-size: 28rpx;
+  color: #1f2937;
+}
+
+.input-suffix {
+  font-size: 24rpx;
+  color: #9ca3af;
+  margin-left: 8rpx;
+}
+
+.timer-buttons {
+  display: flex;
+  gap: 12rpx;
+}
+
+.timer-btn {
+  flex: 1;
+  height: 68rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  border-radius: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.timer-on-btn {
+  background: #16a34a;
+  color: #fff;
+  border: none;
+  box-shadow: 0 2rpx 8rpx rgba(22, 163, 74, 0.3);
+}
+
+.timer-off-btn {
+  background: #b91c1c;
+  color: #fff;
+  border: none;
+  box-shadow: 0 2rpx 8rpx rgba(185, 28, 28, 0.35);
+}
+
+.timer-btn.disabled {
+  opacity: 0.5;
+}
+
+/* 倒计时显示 */
+.countdown-display {
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 2rpx dashed #e5e7eb;
+}
+
+.countdown-progress-wrap {
+  margin-bottom: 12rpx;
+}
+
+.countdown-progress-bg {
+  height: 8rpx;
+  background: #e5e7eb;
+  border-radius: 4rpx;
+  overflow: hidden;
+}
+
+.countdown-progress-bar {
+  height: 100%;
+  border-radius: 4rpx;
+  transition: width 1s linear;
+}
+
+.countdown-progress-bar.bar-on {
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+}
+
+.countdown-progress-bar.bar-off {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+.countdown-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.countdown-left {
+  display: flex;
+  align-items: center;
+}
+
+.countdown-type-badge {
+  font-size: 20rpx;
+  font-weight: 500;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  margin-right: 16rpx;
+}
+
+.countdown-type-badge.type-on {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.countdown-type-badge.type-off {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.countdown-time {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #1f2937;
+  font-family: 'SF Mono', 'Menlo', monospace;
+  letter-spacing: 2rpx;
+}
+
+.cancel-btn {
+  font-size: 24rpx;
+  padding: 12rpx 28rpx;
+  background: #f59e0b;
+  color: #fff;
+  border: none;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  box-shadow: 0 2rpx 8rpx rgba(245, 158, 11, 0.3);
+}
+
+/* ============================
+   全局操作按钮区
+   ============================ */
+.global-actions {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 28rpx;
+  margin-top: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+  border: 2rpx solid #f3f4f6;
+}
+
+.actions-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20rpx;
+}
+
+.actions-icon {
+  font-size: 32rpx;
+  margin-right: 10rpx;
+  color: #6b7280;
+}
+
+.actions-label {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #374151;
+}
+
+.actions-buttons {
+  display: flex;
+  gap: 20rpx;
+}
+
+.action-btn {
+  flex: 1;
+  height: 88rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  border-radius: 16rpx;
+  border: none;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.2);
+}
+
+.action-btn.on-btn {
+  background: linear-gradient(135deg, #16a34a, #22c55e);
+  box-shadow: 0 4rpx 16rpx rgba(34, 197, 94, 0.35);
+}
+
+.action-btn.off-btn {
+  background: linear-gradient(135deg, #b91c1c, #dc2626);
+  box-shadow: 0 4rpx 16rpx rgba(185, 28, 28, 0.4);
+}
+
+.action-btn.disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+/* ============================
+   底部说明
+   ============================ */
+.page-footer {
+  margin-top: 28rpx;
+  text-align: center;
+}
+
+.footer-text {
+  display: inline-block;
+  font-size: 22rpx;
+  color: #9ca3af;
+  padding: 12rpx 24rpx;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 24rpx;
+}

@@ -1,0 +1,211 @@
+<!--
+  继电器控制主页面
+  包含：全局状态栏、断网提示、继电器卡片列表、全局操作按钮
+-->
+<view class="relay-control-page">
+  <!-- 顶部：全局连接状态 -->
+  <view class="global-status">
+    <view class="status-panel">
+      <view class="panel-row">
+        <!-- 连接状态指示器 -->
+        <view class="connection-indicator {{connectionClass}}">
+          <view class="indicator-dot"></view>
+          <text class="indicator-text">MQTT {{connectionText}}</text>
+        </view>
+
+        <!-- 统计信息 -->
+        <view class="stats">
+          <view class="stat-item">
+            <text class="stat-value">{{onlineCount}}</text>
+            <text class="stat-label">在线</text>
+          </view>
+          <view class="stat-divider"></view>
+          <view class="stat-item">
+            <text class="stat-value {{activeCount > 0 ? 'text-success' : ''}}">{{activeCount}}</text>
+            <text class="stat-label">运行</text>
+          </view>
+          <view class="stat-divider"></view>
+          <view class="stat-item">
+            <text class="stat-value">5</text>
+            <text class="stat-label">总计</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 模拟操作按钮（开发测试用） -->
+      <view class="sim-buttons">
+        <button class="sim-btn" bindtap="simulateDisconnect" disabled="{{!isConnected}}">模拟断开</button>
+        <button class="sim-btn" bindtap="simulateReconnect" disabled="{{isConnected}}">模拟重连</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 断网提示横幅 -->
+  <view class="disconnect-banner" wx:if="{{!isConnected && !isConnecting}}">
+    <text class="banner-icon">⚠️</text>
+    <text class="banner-text">设备连接已断开，请检查网络</text>
+  </view>
+
+  <!-- 继电器卡片列表 -->
+  <view class="relay-list">
+    <view 
+      class="relay-card {{relay.isOn && relay.isOnline ? 'is-on' : ''}} {{!relay.isOn && relay.isOnline ? 'is-off' : ''}} {{!relay.isOnline ? 'is-offline' : ''}}"
+      wx:for="{{relays}}"
+      wx:key="id"
+      wx:for-item="relay"
+    >
+      <!-- 卡片头部：编号与状态 -->
+      <view class="card-header">
+        <view class="relay-identity">
+          <view class="relay-number {{relay.isOnline ? (relay.isOn ? 'on' : 'off') : 'offline'}}">
+            <text class="number-text">{{relay.id}}</text>
+          </view>
+          <view class="relay-info">
+            <text class="relay-name">{{relay.name}}</text>
+            <view class="relay-status">
+              <view class="status-badge {{relay.isOnline ? 'badge-online' : 'badge-offline'}}">
+                <view class="badge-dot"></view>
+                <text>{{relay.isOnline ? '在线' : '离线'}}</text>
+              </view>
+              <view class="status-badge {{!relay.isOnline ? 'badge-offline' : (relay.isOn ? 'badge-on' : 'badge-off')}}">
+                <text>{{relay.isOn ? '已开启' : '已关闭'}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 状态图标 -->
+        <view class="switch-indicator {{relay.isOnline ? (relay.isOn ? 'on' : 'off') : 'offline'}}">
+          <text class="status-icon">{{relay.isOnline ? (relay.isOn ? '✓' : '✕') : '!'}}</text>
+        </view>
+      </view>
+
+      <!-- 即时控制区域 -->
+      <view class="card-section control-section">
+        <view class="section-header">
+          <text class="section-icon">⚡</text>
+          <text>即时控制</text>
+        </view>
+        <view class="control-buttons">
+          <button 
+            class="ctrl-btn on-btn {{!relay.isOnline || relay.isOn ? 'disabled' : ''}}"
+            bindtap="handleControl"
+            data-relay-id="{{relay.id}}"
+            data-action="1"
+            disabled="{{!relay.isOnline || relay.isOn || relay.loading}}"
+          >
+            {{relay.loading && relay.loadingAction === 1 ? '...' : '开启'}}
+          </button>
+          <button 
+            class="ctrl-btn off-btn {{!relay.isOnline || !relay.isOn ? 'disabled' : ''}}"
+            bindtap="handleControl"
+            data-relay-id="{{relay.id}}"
+            data-action="0"
+            disabled="{{!relay.isOnline || !relay.isOn || relay.loading}}"
+          >
+            {{relay.loading && relay.loadingAction === 0 ? '...' : '关闭'}}
+          </button>
+        </view>
+      </view>
+
+      <!-- 定时控制区域 -->
+      <view class="card-section timer-section">
+        <view class="section-header">
+          <text class="section-icon">⏱</text>
+          <text>定时控制</text>
+        </view>
+
+        <!-- 定时输入 -->
+        <view class="timer-input-row">
+          <input 
+            class="timer-input"
+            type="number"
+            placeholder="输入秒数"
+            value="{{relay.inputSeconds}}"
+            bindinput="onTimerInput"
+            data-relay-id="{{relay.id}}"
+            disabled="{{!relay.isOnline || relay.countdown > 0}}"
+          />
+          <text class="input-suffix">秒</text>
+        </view>
+
+        <view class="timer-buttons">
+          <button 
+            class="timer-btn timer-on-btn {{!relay.isOnline || relay.countdown > 0 || relay.isOn ? 'disabled' : ''}}"
+            bindtap="handleTimerControl"
+            data-relay-id="{{relay.id}}"
+            data-action="1"
+            disabled="{{!relay.isOnline || relay.countdown > 0 || relay.isOn}}"
+          >
+            定时开启
+          </button>
+          <button 
+            class="timer-btn timer-off-btn {{!relay.isOnline || relay.countdown > 0 || !relay.isOn ? 'disabled' : ''}}"
+            bindtap="handleTimerControl"
+            data-relay-id="{{relay.id}}"
+            data-action="0"
+            disabled="{{!relay.isOnline || relay.countdown > 0 || !relay.isOn}}"
+          >
+            定时关闭
+          </button>
+        </view>
+
+        <!-- 倒计时显示 -->
+        <view class="countdown-display" wx:if="{{relay.countdown > 0}}">
+          <view class="countdown-progress-wrap">
+            <view class="countdown-progress-bg">
+              <view 
+                class="countdown-progress-bar {{relay.timerType === 'on' ? 'bar-on' : 'bar-off'}}"
+                style="width: {{relay.timerSeconds > 0 ? (relay.countdown / relay.timerSeconds * 100) : 0}}%"
+              ></view>
+            </view>
+          </view>
+          <view class="countdown-detail">
+            <view class="countdown-left">
+              <view class="countdown-type-badge {{relay.timerType === 'on' ? 'type-on' : 'type-off'}}">
+                <text>{{relay.timerType === 'on' ? '定时开启' : '定时关闭'}}</text>
+              </view>
+              <text class="countdown-time">{{relay.formattedCountdown}}</text>
+            </view>
+            <button 
+              class="cancel-btn"
+              bindtap="handleClearTimer"
+              data-relay-id="{{relay.id}}"
+            >
+              取消
+            </button>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 底部：全局操作按钮 -->
+  <view class="global-actions">
+    <view class="actions-header">
+      <text class="actions-icon">⚙</text>
+      <text class="actions-label">全局操作</text>
+    </view>
+    <view class="actions-buttons">
+      <button 
+        class="action-btn on-btn {{!isConnected || allOn ? 'disabled' : ''}}"
+        bindtap="turnAllOn"
+        disabled="{{!isConnected || allOn || globalLoading}}"
+      >
+        {{globalLoading ? '...' : '全部开启'}}
+      </button>
+      <button 
+        class="action-btn off-btn {{!isConnected || allOff ? 'disabled' : ''}}"
+        bindtap="turnAllOff"
+        disabled="{{!isConnected || allOff || globalLoading}}"
+      >
+        {{globalLoading ? '...' : '全部关闭'}}
+      </button>
+    </view>
+  </view>
+
+  <!-- 底部说明 -->
+  <view class="page-footer">
+    <text class="footer-text">ℹ️ 当前为模拟模式，真实对接请配置阿里云 IoT MQTT 参数</text>
+  </view>
+</view>

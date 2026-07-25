@@ -1,0 +1,11 @@
+{
+  "name": "relay-control-miniprogram",
+  "version": "1.0.0",
+  "description": "继电器控制面板微信小程序 - 适配阿里云IoT平台",
+  "main": "app.js",
+  "dependencies": {
+    "mqtt": "^4.3.7"
+  },
+  "devDependencies": {},
+  "miniprogram": "miniprogram_npm"
+}

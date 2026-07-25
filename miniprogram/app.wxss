@@ -1,0 +1,37 @@
+/**
+ * 全局样式
+ * 定义颜色变量和基础样式
+ */
+
+/* 页面基础样式 */
+page {
+  background: linear-gradient(135deg, #e8f4f8 0%, #f0f2f5 50%, #e6f0ff 100%);
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 28rpx;
+  color: #333;
+  box-sizing: border-box;
+}
+
+/* 颜色变量 */
+.text-success { color: #52c41a; }
+.text-danger { color: #f5222d; }
+.text-warning { color: #faad14; }
+.text-gray { color: #999; }
+
+.bg-success { background-color: #52c41a; }
+.bg-danger { background-color: #f5222d; }
+.bg-gray { background-color: #999; }
+
+/* 按钮基础样式重置 */
+button {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  line-height: inherit;
+}
+
+button::after {
+  border: none;
+}
