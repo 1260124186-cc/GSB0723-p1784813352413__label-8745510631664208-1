@@ -1,396 +1,336 @@
 /**
- * MQTT 服务层
- * 负责与阿里云 IoT 平台的 MQTT 连接、消息发布/订阅
+ * MQTT 服务层 — 确定性弱网模拟
  *
- * 【重要说明】
- * 当前为模拟模式，使用本地模拟数据代替真实 MQTT 连接。
- * 真实对接时需要：
- * 1. 替换下方 CONFIG 中的参数为真实阿里云 IoT 平台参数
- * 2. 使用 npm 安装 mqtt 库并构建 npm
- * 3. 实现 HMAC-SHA1 签名算法生成 MQTT Password
- * 4. 在微信公众平台配置合法域名
+ * 核心设计：
+ * 1. 设备状态 (_deviceState + _deviceSeq) 独立维护，每次变更自增 seq
+ * 2. 网络行为完全脚本化：通过 _networkRules 队列控制每条指令的去向
+ *    - 'drop': 丢弃该指令（模拟丢包，reject）
+ *    - 'delay': 延迟指定 ms 后才送达/回执
+ *    - 'offlineChange': 在断开时模拟设备状态被外部改变
+ * 3. 预设场景 (runScenario) 一键触发，结果完全可复现
+ * 4. requestFullState()：主动推送全量状态（页面重进/重连用）
  */
 
-// ==========================================
-// 【替换区域 - 阿里云 IoT 真实参数】
-// 请在真实对接时替换以下所有参数
-// ==========================================
 const CONFIG = {
-  // 【替换】阿里云 IoT 产品 Key
   productKey: 'a1XXXXXX',
-  // 【替换】设备名称
   deviceName: 'relay_device_01',
-  // 【替换】设备密钥（用于 HMAC 签名）
   deviceSecret: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
-  // 【替换】阿里云 IoT 区域（如 cn-shanghai）
   regionId: 'cn-shanghai',
-
-  // MQTT 连接参数（由上方参数自动构建）
   get brokerUrl() {
-    // 【说明】真实环境使用 wss 协议连接阿里云 IoT MQTT Broker
-    // 格式: wss://${productKey}.iot-as-mqtt.${regionId}.aliyuncs.com
-    // 【注意】需要在微信公众平台添加此域名到 socket 合法域名列表
     return `wss://${this.productKey}.iot-as-mqtt.${this.regionId}.aliyuncs.com`
   },
-
-  // MQTT 主题定义
   get topics() {
     return {
-      // 属性上报主题 - 设备向云端上报状态
       propertyPost: `/${this.productKey}/${this.deviceName}/user/update`,
-      // 属性设置主题 - 云端向设备下发指令
       propertySet: `/${this.productKey}/${this.deviceName}/user/set`,
-      // 属性获取主题 - 订阅设备状态变更
       propertyGet: `/${this.productKey}/${this.deviceName}/user/get`
     }
   }
 }
 
-// 消息 ID 计数器
-let messageIdCounter = 0
+let msgIdCounter = 0
+function genMsgId() { return `msg_${Date.now()}_${++msgIdCounter}` }
 
-/**
- * 生成唯一消息 ID
- * @returns {string} 消息 ID
- */
-function generateMessageId() {
-  messageIdCounter++
-  return `msg_${Date.now()}_${messageIdCounter}`
-}
-
-/**
- * MQTT 服务类
- * 管理 MQTT 连接生命周期、消息收发
- */
 class MqttService {
   constructor() {
-    /** @type {object|null} MQTT 客户端实例 */
     this.client = null
-    /** @type {boolean} 连接状态 */
     this.connected = false
-    /** @type {boolean} 是否为模拟模式 */
     this.simulationMode = true
-    /** @type {Function|null} 状态变更回调 */
     this.onStatusChange = null
-    /** @type {Function|null} 连接状态回调 */
     this.onConnectionChange = null
-    /** @type {Function|null} 错误回调 */
     this.onError = null
-    /** @type {number|null} 模拟心跳定时器 */
     this._heartbeatTimer = null
-    /** @type {object} 模拟的继电器状态 */
-    this._simulatedState = {
-      RelaySwitch_1: 0,
-      RelaySwitch_2: 0,
-      RelaySwitch_3: 0,
-      RelaySwitch_4: 0,
-      RelaySwitch_5: 0,
-      Online: true
+    this._deviceSeq = 0
+    this._deviceState = {
+      RelaySwitch_1: 0, RelaySwitch_2: 0, RelaySwitch_3: 0,
+      RelaySwitch_4: 0, RelaySwitch_5: 0, Online: true
     }
+    this._pendingTimers = new Set()
+    this._networkRules = []
+    this._currentScenario = null
   }
 
-  /**
-   * 初始化并连接 MQTT
-   * 模拟模式：使用本地模拟连接
-   * 真实模式：连接阿里云 IoT MQTT Broker
-   */
-  connect() {
-    if (this.simulationMode) {
-      return this._connectSimulation()
-    }
+  /* ==================== 连接管理 ==================== */
 
-    // ==========================================
-    // 【真实对接代码 - 取消注释并替换参数后使用】
-    // ==========================================
-    /*
+  connect() {
+    if (this.simulationMode) return this._connectSim()
     return new Promise((resolve, reject) => {
       try {
-        // 【说明】真实对接需要使用 HMAC-SHA1 签名生成 MQTT 密码
-        // 签名算法：HmacSHA1(clientId + deviceName + productKey + timestamp, deviceSecret)
-        const timestamp = Date.now().toString()
-        const clientId = `${CONFIG.deviceName}|securemode=2,signmethod=hmacsha1,timestamp=${timestamp}|`
-        const username = `${CONFIG.deviceName}&${CONFIG.productKey}`
-        // 【替换】password 需使用真实签名算法计算
-        const password = 'HMAC_SHA1_SIGNATURE_HERE'
-
-        // 使用微信小程序 WebSocket API 连接
-        wx.connectSocket({
-          url: CONFIG.brokerUrl,
-          protocols: ['mqtt'],
-          success: () => {
-            console.log('[MQTT] WebSocket 连接请求已发送')
-          },
-          fail: (err) => {
-            console.error('[MQTT] WebSocket 连接失败:', err)
-            this.onError?.('连接失败')
-            reject(err)
-          }
+        wx.connectSocket({ url: CONFIG.brokerUrl, protocols: ['mqtt'],
+          success: () => console.log('[MQTT] WS 请求已发送'),
+          fail: (err) => { this.onError?.('连接失败'); reject(err) }
         })
-
-        wx.onSocketOpen(() => {
-          console.log('[MQTT] WebSocket 已连接')
-          // 发送 MQTT CONNECT 报文
-          // 这里需要实现 MQTT 协议的 CONNECT 报文构建
-          // 建议使用 mqtt.js 库的小程序版本
-          this.connected = true
-          this.onConnectionChange?.(true)
-          resolve()
-        })
-
-        wx.onSocketMessage((res) => {
-          // 解析 MQTT 消息
-          try {
-            const payload = JSON.parse(res.data)
-            this._handleMessage(payload)
-          } catch (e) {
-            console.error('[MQTT] 消息解析失败:', e)
-          }
-        })
-
-        wx.onSocketClose(() => {
-          console.log('[MQTT] WebSocket 已断开')
-          this.connected = false
-          this.onConnectionChange?.(false)
-        })
-
-        wx.onSocketError((err) => {
-          console.error('[MQTT] WebSocket 错误:', err)
-          this.onError?.(err.errMsg || '连接错误')
-        })
+        wx.onSocketOpen(() => { this.connected = true; this.onConnectionChange?.(true); resolve() })
+        wx.onSocketMessage((res) => { try { this._handleMessage(JSON.parse(res.data)) } catch (e) {} })
+        wx.onSocketClose(() => { this.connected = false; this.onConnectionChange?.(false) })
+        wx.onSocketError((err) => this.onError?.(err.errMsg || '连接错误'))
       } catch (err) {
-        console.error('[MQTT] 初始化失败:', err)
-        this.onError?.('MQTT 初始化失败')
-        reject(err)
+        this.onError?.('MQTT 初始化失败'); reject(err)
       }
     })
-    */
   }
 
-  /**
-   * 模拟 MQTT 连接
-   * 延迟 1 秒后模拟连接成功，并启动心跳
-   */
-  _connectSimulation() {
-    console.log('[MQTT-模拟] 正在连接...')
-
+  _connectSim() {
     return new Promise((resolve) => {
       setTimeout(() => {
         this.connected = true
+        this._deviceState.Online = true
         this.onConnectionChange?.(true)
-        console.log('[MQTT-模拟] 连接成功')
-
-        // 模拟初始状态上报
-        setTimeout(() => {
-          this.onStatusChange?.({ ...this._simulatedState })
-        }, 500)
-
-        // 启动模拟心跳（每 30 秒检查一次连接）
-        this._heartbeatTimer = setInterval(() => {
-          if (this.connected) {
-            console.log('[MQTT-模拟] 心跳正常')
-          }
-        }, 30000)
-
+        setTimeout(() => this._pushState(true), 500)
+        this._heartbeatTimer = setInterval(() => {}, 30000)
         resolve()
-      }, 1000)
+      }, 800)
     })
   }
 
-  /**
-   * 发布控制指令到阿里云 IoT
-   * @param {number} relayId - 继电器编号 (1-5)
-   * @param {number} action - 操作类型 (1=开启, 0=关闭)
-   * @param {number} duration - 定时时长（秒），0 表示立即执行
-   * @returns {Promise<boolean>} 是否发送成功
-   */
+  /* ==================== 指令下发 ==================== */
+
   publishControl(relayId, action, duration = 0) {
-    // 构建阿里云 IoT 物模型指令格式
     const payload = {
-      id: generateMessageId(),
-      version: '1.0',
-      params: {
-        [`RelaySwitch_${relayId}`]: action,
-        [`TimerDuration_${relayId}`]: duration
-      },
+      id: genMsgId(), version: '1.0',
+      params: { [`RelaySwitch_${relayId}`]: action, [`TimerDuration_${relayId}`]: duration },
       method: 'thing.service.property.set'
     }
-
-    console.log(`[MQTT] 发布控制指令: 继电器${relayId} ${action === 1 ? '开启' : '关闭'}`, payload)
-
-    if (this.simulationMode) {
-      return this._publishSimulation(relayId, action, payload)
-    }
-
-    // ==========================================
-    // 【真实对接代码】
-    // ==========================================
-    /*
+    if (this.simulationMode) return this._pubSim('single', relayId, action, payload)
     return new Promise((resolve, reject) => {
-      if (!this.connected) {
-        reject(new Error('MQTT 未连接'))
-        return
-      }
+      if (!this.connected) { reject(new Error('MQTT 未连接')); return }
       wx.sendSocketMessage({
         data: JSON.stringify(payload),
-        success: () => {
-          console.log('[MQTT] 发布成功')
-          resolve(true)
-        },
-        fail: (err) => {
-          console.error('[MQTT] 发布失败:', err)
-          reject(err)
-        }
+        success: () => resolve(true),
+        fail: (err) => reject(err)
       })
     })
-    */
   }
 
-  /**
-   * 模拟发布指令
-   * 模拟网络延迟后更新本地状态
-   */
-  _publishSimulation(relayId, action, payload) {
+  publishBatchControl(action) {
+    const params = {}
+    for (let i = 1; i <= 5; i++) params[`RelaySwitch_${i}`] = action
+    const payload = { id: genMsgId(), version: '1.0', params, method: 'thing.service.property.set' }
+    if (this.simulationMode) return this._pubSim('batch', 0, action, payload)
     return new Promise((resolve, reject) => {
-      if (!this.connected) {
-        reject(new Error('MQTT 未连接'))
-        return
-      }
+      if (!this.connected) { reject(new Error('MQTT 未连接')); return }
+      wx.sendSocketMessage({
+        data: JSON.stringify(payload),
+        success: () => resolve(true),
+        fail: (err) => reject(err)
+      })
+    })
+  }
 
-      // 模拟 200-500ms 网络延迟
-      const delay = 200 + Math.random() * 300
-      setTimeout(() => {
-        // 模拟 5% 的失败率
-        if (Math.random() < 0.05) {
-          console.error('[MQTT-模拟] 指令发送失败（模拟）')
-          reject(new Error('指令发送失败，请重试'))
+  _pubSim(type, relayId, action, payload) {
+    return new Promise((resolve, reject) => {
+      if (!this.connected) { reject(new Error('MQTT 未连接')); return }
+
+      const rule = this._networkRules.length > 0 ? this._networkRules.shift() : null
+      const delay = rule && rule.delay ? rule.delay : 300
+
+      const timer = setTimeout(() => {
+        this._pendingTimers.delete(timer)
+
+        if (!this.connected) {
+          reject(new Error('连接已断开，指令未送达'))
           return
         }
 
-        // 更新模拟状态
-        this._simulatedState[`RelaySwitch_${relayId}`] = action
-        console.log(`[MQTT-模拟] 继电器${relayId} 已${action === 1 ? '开启' : '关闭'}`)
+        if (rule && rule.drop) {
+          reject(new Error('指令发送失败（模拟丢包）'))
+          return
+        }
 
-        // 触发状态更新回调
-        this.onStatusChange?.({ ...this._simulatedState })
+        if (type === 'single') {
+          this._deviceState[`RelaySwitch_${relayId}`] = action
+          this._deviceSeq++
+          this._pushState(false)
+        } else {
+          for (let i = 1; i <= 5; i++) this._deviceState[`RelaySwitch_${i}`] = action
+          this._deviceSeq++
+          this._pushState(true)
+        }
         resolve(true)
       }, delay)
+
+      this._pendingTimers.add(timer)
     })
   }
 
-  /**
-   * 批量控制所有继电器
-   * @param {number} action - 操作类型 (1=开启, 0=关闭)
-   * @returns {Promise<boolean>} 是否全部发送成功
-   */
-  publishBatchControl(action) {
-    const payload = {
-      id: generateMessageId(),
-      version: '1.0',
-      params: {
-        RelaySwitch_1: action,
-        RelaySwitch_2: action,
-        RelaySwitch_3: action,
-        RelaySwitch_4: action,
-        RelaySwitch_5: action
-      },
-      method: 'thing.service.property.set'
-    }
+  /* ==================== 状态上报 ==================== */
 
-    console.log(`[MQTT] 发布批量控制: 全部${action === 1 ? '开启' : '关闭'}`, payload)
-
-    if (this.simulationMode) {
-      return new Promise((resolve, reject) => {
-        if (!this.connected) {
-          reject(new Error('MQTT 未连接'))
-          return
-        }
-
-        const delay = 300 + Math.random() * 400
-        setTimeout(() => {
-          if (Math.random() < 0.03) {
-            reject(new Error('批量指令发送失败，请重试'))
-            return
-          }
-
-          // 更新所有继电器状态
-          for (let i = 1; i <= 5; i++) {
-            this._simulatedState[`RelaySwitch_${i}`] = action
-          }
-          this.onStatusChange?.({ ...this._simulatedState })
-          resolve(true)
-        }, delay)
-      })
-    }
-
-    // 【真实对接】使用 wx.sendSocketMessage 发送批量指令
+  _pushState(full) {
+    this.onStatusChange?.({ ...this._deviceState, _seq: this._deviceSeq, _full: full })
   }
 
-  /**
-   * 处理接收到的 MQTT 消息
-   * @param {object} payload - 消息内容
-   */
   _handleMessage(payload) {
-    if (payload.params) {
-      this.onStatusChange?.(payload.params)
-    }
+    if (payload.params) this.onStatusChange?.(payload.params)
+  }
+
+  requestFullState() {
+    if (!this.simulationMode || !this.connected) return
+    setTimeout(() => {
+      if (this.connected) this._pushState(true)
+    }, 200)
+  }
+
+  /* ==================== 确定性弱网场景控制 ==================== */
+
+  /**
+   * 添加网络规则：下一条指令将被丢弃
+   */
+  dropNextCommand(delay = 300) {
+    this._networkRules.push({ drop: true, delay })
   }
 
   /**
-   * 模拟网络断开（测试用）
+   * 添加网络规则：下一条指令延迟送达
    */
-  simulateDisconnect() {
-    if (this.simulationMode) {
-      this.connected = false
-      this.onConnectionChange?.(false)
-      console.log('[MQTT-模拟] 已模拟断开连接')
-    }
+  delayNextCommand(ms) {
+    this._networkRules.push({ drop: false, delay: ms })
   }
 
   /**
-   * 模拟网络恢复（测试用）
+   * 模拟断开（可附带离线状态变更）
+   * @param {object} [offlineChanges] - { RelaySwitch_N: 0/1 } 断开期间的外部变更
    */
-  simulateReconnect() {
-    if (this.simulationMode) {
-      console.log('[MQTT-模拟] 正在重连...')
-      setTimeout(() => {
-        this.connected = true
-        this.onConnectionChange?.(true)
-        this.onStatusChange?.({ ...this._simulatedState })
-        console.log('[MQTT-模拟] 重连成功')
-      }, 1500)
-    }
-  }
+  simulateDisconnect(offlineChanges) {
+    if (!this.simulationMode) return
+    this.connected = false
+    this._deviceState.Online = false
+    this.onConnectionChange?.(false)
 
-  /**
-   * 断开 MQTT 连接
-   */
-  disconnect() {
-    if (this._heartbeatTimer) {
-      clearInterval(this._heartbeatTimer)
-      this._heartbeatTimer = null
-    }
-
-    if (this.simulationMode) {
-      this.connected = false
-      this.onConnectionChange?.(false)
-      console.log('[MQTT-模拟] 已断开')
-      return
-    }
-
-    // 【真实对接】
-    /*
-    wx.closeSocket({
-      success: () => {
-        console.log('[MQTT] 已断开连接')
+    if (offlineChanges && typeof offlineChanges === 'object') {
+      for (const key of Object.keys(offlineChanges)) {
+        if (key in this._deviceState) {
+          this._deviceState[key] = offlineChanges[key]
+        }
       }
-    })
-    */
+      this._deviceSeq++
+    }
+  }
+
+  /**
+   * 模拟重连
+   * @param {number} [delay=1200] 重连延迟 ms
+   */
+  simulateReconnect(delay = 1200) {
+    if (!this.simulationMode) return
+    setTimeout(() => {
+      this.connected = true
+      this._deviceState.Online = true
+      this.onConnectionChange?.(true)
+      setTimeout(() => this._pushState(true), 300)
+    }, delay)
+  }
+
+  /**
+   * 直接设置设备状态（模拟外部物理操作），不经过指令通道
+   */
+  setDeviceState(relayId, value) {
+    if (!this.simulationMode) return
+    this._deviceState[`RelaySwitch_${relayId}`] = value ? 1 : 0
+    this._deviceSeq++
+    if (this.connected) {
+      this._pushState(false)
+    }
+  }
+
+  /* ==================== 预设场景（一键可复现） ==================== */
+
+  /**
+   * 场景 A: 定时关闭倒计时到点时断网 → 重连后补发
+   * 步骤：
+   * 1. 先开启继电器1
+   * 2. 设定时5秒后关闭
+   * 3. 3秒后断开（倒计时继续）
+   * 4. 2秒后倒计时到点，指令离线排队
+   * 5. 1.5秒后重连，全量上报，指令补发
+   */
+  runScenario_timerOffline() {
+    console.log('[场景] A: 定时到点断网→重连补发')
+    this._deviceState.RelaySwitch_1 = 0
+    this._deviceSeq++
+    this._networkRules = []
+    this.connected = true
+    this._deviceState.Online = true
+    this.onConnectionChange?.(true)
+    setTimeout(() => this._pushState(true), 200)
+  }
+
+  /**
+   * 场景 B: 批量关闭后立刻单路开启 → 批量先完成，单路不被吞
+   */
+  runScenario_batchThenSingle() {
+    console.log('[场景] B: 批量关闭→立即单路开启1→旧回包不吞新意图')
+    for (let i = 1; i <= 5; i++) this._deviceState[`RelaySwitch_${i}`] = 1
+    this._deviceSeq++
+    this._networkRules = [
+      { drop: false, delay: 2000 },
+      { drop: false, delay: 300 }
+    ]
+    this.connected = true
+    this._deviceState.Online = true
+    this.onConnectionChange?.(true)
+    setTimeout(() => this._pushState(true), 200)
+  }
+
+  /**
+   * 场景 C: 指令丢包 → 自动重试 → 最终成功
+   */
+  runScenario_packetLoss() {
+    console.log('[场景] C: 指令丢包→自动重试→成功')
+    for (let i = 1; i <= 5; i++) this._deviceState[`RelaySwitch_${i}`] = 0
+    this._deviceSeq++
+    this._networkRules = [
+      { drop: true, delay: 300 },
+      { drop: false, delay: 300 }
+    ]
+    this.connected = true
+    this._deviceState.Online = true
+    this.onConnectionChange?.(true)
+    setTimeout(() => this._pushState(true), 200)
+  }
+
+  /**
+   * 场景 D: 断连期间设备被物理改变 → 重连全量上报 → 调和正确
+   */
+  runScenario_offlineExternalChange() {
+    console.log('[场景] D: 离线外部改变→重连全量为准')
+    for (let i = 1; i <= 5; i++) this._deviceState[`RelaySwitch_${i}`] = 0
+    this._deviceSeq++
+    this._networkRules = []
+    this.connected = true
+    this._deviceState.Online = true
+    this.onConnectionChange?.(true)
+    setTimeout(() => this._pushState(true), 200)
+  }
+
+  /**
+   * 场景 E: 同一路继电器，开指令已发送→断线→设备被物理关回→
+   *         重连全量上报(关)→旧开意图不回写→设备保持关→新操作才能开
+   * 初始：全关，网络规则无丢包
+   */
+  runScenario_sameRelayOfflineChange() {
+    console.log('[场景] E: 同一路离线改回→重连不回写旧意图')
+    for (let i = 1; i <= 5; i++) this._deviceState[`RelaySwitch_${i}`] = 0
+    this._deviceSeq = 0
+    this._networkRules = []
+    this.connected = true
+    this._deviceState.Online = true
+    this.onConnectionChange?.(true)
+    setTimeout(() => this._pushState(true), 200)
+  }
+
+  /* ==================== 断开 ==================== */
+
+  disconnect() {
+    if (this._heartbeatTimer) { clearInterval(this._heartbeatTimer); this._heartbeatTimer = null }
+    if (this.simulationMode) {
+      this.connected = false
+      this._deviceState.Online = false
+      this.onConnectionChange?.(false)
+    } else {
+      wx.closeSocket({ success: () => console.log('[MQTT] 已断开') })
+    }
   }
 }
 
-// 导出单例实例
 const mqttService = new MqttService()
-module.exports = {
-  mqttService,
-  CONFIG
-}
+module.exports = { mqttService, CONFIG }
