@@ -34,8 +34,21 @@
 
       <!-- 模拟操作按钮（开发测试用） -->
       <view class="sim-buttons">
-        <button class="sim-btn" bindtap="simulateDisconnect" disabled="{{!isConnected}}">模拟断开</button>
-        <button class="sim-btn" bindtap="simulateReconnect" disabled="{{isConnected}}">模拟重连</button>
+        <button class="sim-btn" bindtap="simulateDisconnect" disabled="{{!isConnected}}">断开</button>
+        <button class="sim-btn" bindtap="simulateReconnect" disabled="{{isConnected}}">重连</button>
+      </view>
+
+      <!-- 确定性弱网场景 -->
+      <view class="scenario-panel">
+        <text class="scenario-title">确定性弱网场景（点击后自动执行步骤）</text>
+        <view class="scenario-buttons">
+          <button class="scenario-btn {{scenarioActive === 'A' ? 'active' : ''}}" bindtap="scenarioA">A 定时断网作废</button>
+          <button class="scenario-btn {{scenarioActive === 'B' ? 'active' : ''}}" bindtap="scenarioB">B 批量后单路</button>
+          <button class="scenario-btn {{scenarioActive === 'C' ? 'active' : ''}}" bindtap="scenarioC">C 丢包重试</button>
+          <button class="scenario-btn {{scenarioActive === 'D' ? 'active' : ''}}" bindtap="scenarioD">D 离线外变更</button>
+          <button class="scenario-btn {{scenarioActive === 'E' ? 'active' : ''}}" bindtap="scenarioE">E 同路离线改回</button>
+        </view>
+        <text class="scenario-hint" wx:if="{{scenarioActive}}">场景 {{scenarioActive}} 执行中...</text>
       </view>
     </view>
   </view>
@@ -48,7 +61,7 @@
 
   <!-- 继电器卡片列表 -->
   <view class="relay-list">
-    <view 
+    <view
       class="relay-card {{relay.isOn && relay.isOnline ? 'is-on' : ''}} {{!relay.isOn && relay.isOnline ? 'is-off' : ''}} {{!relay.isOnline ? 'is-offline' : ''}}"
       wx:for="{{relays}}"
       wx:key="id"
@@ -87,7 +100,7 @@
           <text>即时控制</text>
         </view>
         <view class="control-buttons">
-          <button 
+          <button
             class="ctrl-btn on-btn {{!relay.isOnline || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -96,7 +109,7 @@
           >
             {{relay.loading && relay.loadingAction === 1 ? '...' : '开启'}}
           </button>
-          <button 
+          <button
             class="ctrl-btn off-btn {{!relay.isOnline || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleControl"
             data-relay-id="{{relay.id}}"
@@ -117,7 +130,7 @@
 
         <!-- 定时输入 -->
         <view class="timer-input-row">
-          <input 
+          <input
             class="timer-input"
             type="number"
             placeholder="输入秒数"
@@ -130,7 +143,7 @@
         </view>
 
         <view class="timer-buttons">
-          <button 
+          <button
             class="timer-btn timer-on-btn {{!relay.isOnline || relay.countdown > 0 || relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -139,7 +152,7 @@
           >
             定时开启
           </button>
-          <button 
+          <button
             class="timer-btn timer-off-btn {{!relay.isOnline || relay.countdown > 0 || !relay.isOn ? 'disabled' : ''}}"
             bindtap="handleTimerControl"
             data-relay-id="{{relay.id}}"
@@ -154,7 +167,7 @@
         <view class="countdown-display" wx:if="{{relay.countdown > 0}}">
           <view class="countdown-progress-wrap">
             <view class="countdown-progress-bg">
-              <view 
+              <view
                 class="countdown-progress-bar {{relay.timerType === 'on' ? 'bar-on' : 'bar-off'}}"
                 style="width: {{relay.timerSeconds > 0 ? (relay.countdown / relay.timerSeconds * 100) : 0}}%"
               ></view>
@@ -167,7 +180,7 @@
               </view>
               <text class="countdown-time">{{relay.formattedCountdown}}</text>
             </view>
-            <button 
+            <button
               class="cancel-btn"
               bindtap="handleClearTimer"
               data-relay-id="{{relay.id}}"
@@ -187,14 +200,14 @@
       <text class="actions-label">全局操作</text>
     </view>
     <view class="actions-buttons">
-      <button 
+      <button
         class="action-btn on-btn {{!isConnected || allOn ? 'disabled' : ''}}"
         bindtap="turnAllOn"
         disabled="{{!isConnected || allOn || globalLoading}}"
       >
         {{globalLoading ? '...' : '全部开启'}}
       </button>
-      <button 
+      <button
         class="action-btn off-btn {{!isConnected || allOff ? 'disabled' : ''}}"
         bindtap="turnAllOff"
         disabled="{{!isConnected || allOff || globalLoading}}"
@@ -206,6 +219,6 @@
 
   <!-- 底部说明 -->
   <view class="page-footer">
-    <text class="footer-text">ℹ️ 当前为模拟模式，真实对接请配置阿里云 IoT MQTT 参数</text>
+    <text class="footer-text">ℹ️ 弱网丢包自动重试；断线作废旧意图，重连以设备全量状态为准；旧seq回包不覆盖</text>
   </view>
 </view>

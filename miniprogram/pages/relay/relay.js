@@ -1,414 +1,248 @@
 /**
- * 继电器控制主页面
- * 整合全局状态、继电器卡片、全局操作等功能
- * 负责页面级生命周期管理和 MQTT 通信
+ * 继电器控制面板 - 薄 UI 层
+ *
+ * 只做三件事：
+ * 1. 桥接 MQTT ↔ 状态机
+ * 2. 订阅快照 setData 渲染
+ * 3. 转发用户交互
  */
+
 const { mqttService } = require('../../utils/mqttService')
+const { getStateMachine } = require('../../utils/relayStateMachine')
 
 Page({
-  /**
-   * 页面数据
-   */
   data: {
-    // MQTT 连接状态
     isConnected: false,
     isConnecting: false,
-    // 全局操作加载状态
     globalLoading: false,
-    // 5 组继电器状态
-    relays: [
-      { id: 1, name: '继电器 1', isOn: false, isOnline: false, timerSeconds: 0, countdown: 0, timerType: null, loading: false, inputSeconds: 30, formattedCountdown: '00:00' },
-      { id: 2, name: '继电器 2', isOn: false, isOnline: false, timerSeconds: 0, countdown: 0, timerType: null, loading: false, inputSeconds: 30, formattedCountdown: '00:00' },
-      { id: 3, name: '继电器 3', isOn: false, isOnline: false, timerSeconds: 0, countdown: 0, timerType: null, loading: false, inputSeconds: 30, formattedCountdown: '00:00' },
-      { id: 4, name: '继电器 4', isOn: false, isOnline: false, timerSeconds: 0, countdown: 0, timerType: null, loading: false, inputSeconds: 30, formattedCountdown: '00:00' },
-      { id: 5, name: '继电器 5', isOn: false, isOnline: false, timerSeconds: 0, countdown: 0, timerType: null, loading: false, inputSeconds: 30, formattedCountdown: '00:00' }
-    ],
-    // 计算属性
+    relays: [],
     connectionClass: 'disconnected',
     connectionText: '已断开',
     onlineCount: 0,
     activeCount: 0,
     allOn: false,
-    allOff: true
+    allOff: true,
+    scenarioActive: ''
   },
 
-  // 定时器 ID 映射
-  timerIntervals: {},
+  _sm: null,
+  _unsubState: null,
+  _unsubCmd: null,
 
-  /**
-   * 生命周期函数--监听页面加载
-   */
   onLoad() {
-    this.initConnection()
+    this._sm = getStateMachine()
+    this._bindMqtt()
+
+    if (mqttService.connected) {
+      this._sm.setConnected(true)
+      this.setData({ isConnected: true, connectionClass: 'connected', connectionText: '已连接' })
+    } else {
+      this._sm.setConnected(false)
+    }
+
+    this._sm.syncForNewView()
+    this._bindSm()
+
+    if (mqttService.connected) {
+      mqttService.requestFullState()
+    } else {
+      this.initConnection()
+    }
   },
 
-  /**
-   * 生命周期函数--监听页面卸载
-   */
-  onUnload() {
-    this.cleanup()
-  },
+  onUnload() { this._cleanup() },
 
-  /**
-   * 初始化 MQTT 连接
-   */
-  async initConnection() {
-    if (this.data.isConnecting || this.data.isConnected) return
-
-    this.setData({
-      isConnecting: true,
-      connectionClass: 'connecting',
-      connectionText: '连接中...'
+  _bindSm() {
+    this._unsubState = this._sm.onStateChange((snap) => {
+      this.setData({
+        relays: snap.relays,
+        onlineCount: snap.onlineCount,
+        activeCount: snap.activeCount,
+        allOn: snap.allOn,
+        allOff: snap.allOff
+      })
     })
+    this._unsubCmd = this._sm.onOutgoingCommand((cmd) => { this._send(cmd) })
+  },
 
-    // 注册 MQTT 回调
+  _bindMqtt() {
     mqttService.onConnectionChange = (connected) => {
-      const relays = this.data.relays.map(relay => ({
-        ...relay,
-        isOnline: connected
-      }))
-
+      this._sm.setConnected(connected)
       this.setData({
         isConnected: connected,
         connectionClass: connected ? 'connected' : 'disconnected',
-        connectionText: connected ? '已连接' : '已断开',
-        relays
+        connectionText: connected ? '已连接' : '已断开'
       })
-
-      this.updateComputedProps()
-
       if (!connected) {
-        wx.showToast({
-          title: '设备连接已断开',
-          icon: 'none',
-          duration: 3000
-        })
-      }
-    }
-
-    mqttService.onStatusChange = (state) => {
-      this.updateRelayStates(state)
-    }
-
-    mqttService.onError = (errorMsg) => {
-      wx.showToast({
-        title: `连接错误: ${errorMsg}`,
-        icon: 'none',
-        duration: 5000
-      })
-    }
-
-    try {
-      await mqttService.connect()
-    } catch (err) {
-      wx.showToast({
-        title: '连接阿里云 IoT 失败',
-        icon: 'none',
-        duration: 5000
-      })
-    } finally {
-      this.setData({ isConnecting: false })
-    }
-  },
-
-  /**
-   * 根据 MQTT 消息更新继电器状态
-   */
-  updateRelayStates(state) {
-    const relays = this.data.relays.map(relay => {
-      const key = `RelaySwitch_${relay.id}`
-      const newRelay = { ...relay }
-      if (key in state) {
-        newRelay.isOn = state[key] === 1
-      }
-      if ('Online' in state) {
-        newRelay.isOnline = state.Online
-      }
-      return newRelay
-    })
-
-    this.setData({ relays })
-    this.updateComputedProps()
-  },
-
-  /**
-   * 更新计算属性
-   */
-  updateComputedProps() {
-    const { relays } = this.data
-    const onlineCount = relays.filter(r => r.isOnline).length
-    const activeCount = relays.filter(r => r.isOn).length
-    const allOn = relays.every(r => r.isOn)
-    const allOff = relays.every(r => !r.isOn)
-
-    this.setData({
-      onlineCount,
-      activeCount,
-      allOn,
-      allOff
-    })
-  },
-
-  /**
-   * 处理即时控制
-   */
-  async handleControl(e) {
-    const { relayId, action } = e.currentTarget.dataset
-    const actionNum = parseInt(action)
-    const relayIndex = this.data.relays.findIndex(r => r.id === relayId)
-    if (relayIndex === -1) return
-
-    if (!this.data.isConnected) {
-      wx.showToast({ title: '设备未连接', icon: 'none' })
-      return
-    }
-
-    // 设置加载状态
-    this.setData({
-      [`relays[${relayIndex}].loading`]: true,
-      [`relays[${relayIndex}].loadingAction`]: actionNum
-    })
-
-    try {
-      await mqttService.publishControl(relayId, actionNum)
-      wx.showToast({
-        title: `继电器 ${relayId} 已${actionNum === 1 ? '开启' : '关闭'}`,
-        icon: 'success',
-        duration: 2000
-      })
-    } catch (err) {
-      wx.showToast({
-        title: `操作失败: ${err.message}`,
-        icon: 'none',
-        duration: 3000
-      })
-    } finally {
-      this.setData({
-        [`relays[${relayIndex}].loading`]: false,
-        [`relays[${relayIndex}].loadingAction`]: null
-      })
-    }
-  },
-
-  /**
-   * 定时输入变化
-   */
-  onTimerInput(e) {
-    const { relayId } = e.currentTarget.dataset
-    const value = parseInt(e.detail.value) || 0
-    const relayIndex = this.data.relays.findIndex(r => r.id === relayId)
-    if (relayIndex !== -1) {
-      this.setData({
-        [`relays[${relayIndex}].inputSeconds`]: value
-      })
-    }
-  },
-
-  /**
-   * 处理定时控制
-   */
-  async handleTimerControl(e) {
-    const { relayId, action } = e.currentTarget.dataset
-    const actionNum = parseInt(action)
-    const relayIndex = this.data.relays.findIndex(r => r.id === relayId)
-    if (relayIndex === -1) return
-
-    const relay = this.data.relays[relayIndex]
-    const seconds = relay.inputSeconds
-
-    if (!this.data.isConnected) {
-      wx.showToast({ title: '设备未连接', icon: 'none' })
-      return
-    }
-
-    if (!seconds || seconds <= 0) {
-      wx.showToast({ title: '请输入有效的定时时长', icon: 'none' })
-      return
-    }
-
-    if (seconds > 86400) {
-      wx.showToast({ title: '定时时长不能超过24小时', icon: 'none' })
-      return
-    }
-
-    // 如果有正在进行的定时，先清除
-    this.clearRelayTimer(relayId)
-
-    // 设置本地倒计时（不立即发送指令）
-    this.setData({
-      [`relays[${relayIndex}].countdown`]: seconds,
-      [`relays[${relayIndex}].timerSeconds`]: seconds,
-      [`relays[${relayIndex}].timerType`]: actionNum === 1 ? 'on' : 'off',
-      [`relays[${relayIndex}].formattedCountdown`]: this.formatCountdown(seconds)
-    })
-
-    wx.showToast({
-      title: `${seconds} 秒后${actionNum === 1 ? '开启' : '关闭'}`,
-      icon: 'none',
-      duration: 2000
-    })
-
-    // 启动倒计时
-    const that = this
-    this.timerIntervals[relayId] = setInterval(() => {
-      const currentRelay = that.data.relays.find(r => r.id === relayId)
-      if (!currentRelay) return
-
-      const newCountdown = currentRelay.countdown - 1
-      const idx = that.data.relays.findIndex(r => r.id === relayId)
-
-      if (newCountdown > 0) {
-        that.setData({
-          [`relays[${idx}].countdown`]: newCountdown,
-          [`relays[${idx}].formattedCountdown`]: that.formatCountdown(newCountdown)
-        })
+        wx.showToast({ title: '设备连接已断开', icon: 'none', duration: 3000 })
       } else {
-        // 倒计时结束，执行操作
-        that.clearRelayTimer(relayId)
-
-        // 发送控制指令
-        mqttService.publishControl(relayId, actionNum).then(() => {
-          wx.showToast({
-            title: `继电器 ${relayId} 已${actionNum === 1 ? '开启' : '关闭'}`,
-            icon: 'success',
-            duration: 2000
-          })
-        }).catch((err) => {
-          wx.showToast({
-            title: `操作失败: ${err.message}`,
-            icon: 'none',
-            duration: 3000
-          })
-        })
+        mqttService.requestFullState()
       }
-    }, 1000)
-  },
-
-  /**
-   * 格式化倒计时显示 MM:SS
-   */
-  formatCountdown(seconds) {
-    if (seconds <= 0) return '00:00'
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-  },
-
-  /**
-   * 清除继电器定时器
-   */
-  clearRelayTimer(relayId) {
-    if (this.timerIntervals[relayId]) {
-      clearInterval(this.timerIntervals[relayId])
-      delete this.timerIntervals[relayId]
     }
+    mqttService.onStatusChange = (state) => { this._sm.handleDeviceReport(state) }
+    mqttService.onError = (msg) => { wx.showToast({ title: '连接错误: ' + msg, icon: 'none', duration: 5000 }) }
+  },
 
-    const relayIndex = this.data.relays.findIndex(r => r.id === relayId)
-    if (relayIndex !== -1) {
-      this.setData({
-        [`relays[${relayIndex}].countdown`]: 0,
-        [`relays[${relayIndex}].timerType`]: null,
-        [`relays[${relayIndex}].formattedCountdown`]: '00:00'
-      })
+  async initConnection() {
+    if (mqttService.connected) return
+    if (this.data.isConnecting) return
+    this.setData({ isConnecting: true, connectionClass: 'connecting', connectionText: '连接中...' })
+    try { await mqttService.connect() } catch (e) {
+      wx.showToast({ title: '连接失败', icon: 'none', duration: 5000 })
+    } finally { this.setData({ isConnecting: false }) }
+  },
+
+  async _send(cmd) {
+    try {
+      if (cmd.type === 'single') await mqttService.publishControl(cmd.relayId, cmd.action)
+      else if (cmd.type === 'batch') await mqttService.publishBatchControl(cmd.action)
+    } catch (e) {
+      console.warn('[页面] 发送失败:', e.message)
+      this._sm.notifyCommandFailed(cmd)
+      wx.showToast({ title: '网络较弱，将自动重试', icon: 'none', duration: 2000 })
     }
   },
 
-  /**
-   * 处理取消定时
-   */
+  /* ==================== 用户交互 ==================== */
+
+  handleControl(e) {
+    const { relayId, action } = e.currentTarget.dataset
+    this._sm.controlImmediate(parseInt(relayId), parseInt(action))
+  },
+
+  onTimerInput(e) {
+    this._sm.setInputSeconds(parseInt(e.currentTarget.dataset.relayId), parseInt(e.detail.value) || 0)
+  },
+
+  handleTimerControl(e) {
+    const { relayId, action } = e.currentTarget.dataset
+    const id = parseInt(relayId), act = parseInt(action)
+    const r = this._sm.getRelay(id)
+    const res = this._sm.controlTimed(id, act, r.inputSeconds)
+    if (!res.success) {
+      if (res.reason === 'invalid_seconds') wx.showToast({ title: '请输入有效时长', icon: 'none' })
+      else if (res.reason === 'too_long') wx.showToast({ title: '不能超过24小时', icon: 'none' })
+      return
+    }
+    wx.showToast({ title: `${r.inputSeconds}秒后${act === 1 ? '开启' : '关闭'}`, icon: 'none', duration: 2000 })
+  },
+
   handleClearTimer(e) {
-    const { relayId } = e.currentTarget.dataset
-    this.clearRelayTimer(relayId)
-    wx.showToast({
-      title: '定时已取消',
-      icon: 'none'
-    })
+    this._sm.cancelTimer(parseInt(e.currentTarget.dataset.relayId))
+    wx.showToast({ title: '定时已取消', icon: 'none' })
   },
 
-  /**
-   * 全部开启
-   */
-  async turnAllOn() {
-    if (!this.data.isConnected) {
-      wx.showToast({ title: '设备未连接', icon: 'none' })
-      return
-    }
-
+  turnAllOn() {
     this.setData({ globalLoading: true })
-
-    try {
-      await mqttService.publishBatchControl(1)
-      wx.showToast({
-        title: '全部继电器已开启',
-        icon: 'success',
-        duration: 2000
-      })
-    } catch (err) {
-      wx.showToast({
-        title: `全部开启失败: ${err.message}`,
-        icon: 'none',
-        duration: 3000
-      })
-    } finally {
-      this.setData({ globalLoading: false })
-    }
+    this._sm.controlBatch(1)
+    setTimeout(() => this.setData({ globalLoading: false }), 1000)
   },
 
-  /**
-   * 全部关闭
-   */
-  async turnAllOff() {
-    if (!this.data.isConnected) {
-      wx.showToast({ title: '设备未连接', icon: 'none' })
-      return
-    }
-
+  turnAllOff() {
     this.setData({ globalLoading: true })
-
-    try {
-      await mqttService.publishBatchControl(0)
-      // 清除所有定时器
-      for (let i = 1; i <= 5; i++) {
-        this.clearRelayTimer(i)
-      }
-      wx.showToast({
-        title: '全部继电器已关闭',
-        icon: 'success',
-        duration: 2000
-      })
-    } catch (err) {
-      wx.showToast({
-        title: `全部关闭失败: ${err.message}`,
-        icon: 'none',
-        duration: 3000
-      })
-    } finally {
-      this.setData({ globalLoading: false })
-    }
+    this._sm.controlBatch(0)
+    setTimeout(() => this.setData({ globalLoading: false }), 1000)
   },
 
-  /**
-   * 模拟断开连接（测试用）
-   */
-  simulateDisconnect() {
-    mqttService.simulateDisconnect()
+  /* ==================== 确定性弱网场景（调试用） ==================== */
+
+  _scenarioStart(name) {
+    const duration = name === 'A' ? 12000 : 8000
+    this.setData({ scenarioActive: name })
+    setTimeout(() => this.setData({ scenarioActive: '' }), duration)
   },
 
-  /**
-   * 模拟重新连接（测试用）
-   */
-  simulateReconnect() {
-    mqttService.simulateReconnect()
+  // 场景A: 定时→断网→定时到点时离线→重连不自动执行→设备保持原状态
+  scenarioA() {
+    this._scenarioStart('A')
+    mqttService.runScenario_timerOffline()
+    setTimeout(() => {
+      this._sm.controlImmediate(1, 1)
+    }, 500)
+    setTimeout(() => {
+      this._sm.controlTimed(1, 0, 5)
+    }, 1500)
+    setTimeout(() => {
+      // t=4.5s 断网（倒计时剩~2s），断线清desiredState保定时器
+      mqttService.simulateDisconnect()
+    }, 4500)
+    setTimeout(() => {
+      // t=8s 重连，定时在离线期间到点被作废→全量上报relay1=1→不补发→保持开
+      mqttService.simulateReconnect()
+    }, 8000)
+    setTimeout(() => {
+      // t=10s 用户重新手动关（恢复在线后的新操作才下发）
+      this._sm.controlImmediate(1, 0)
+    }, 10000)
   },
 
-  /**
-   * 清理资源
-   */
-  cleanup() {
-    // 清除所有定时器
-    for (let i = 1; i <= 5; i++) {
-      this.clearRelayTimer(i)
-    }
-    mqttService.disconnect()
+  // 场景B: 批量关闭→立即单路开启1（批量延迟2s回执）
+  scenarioB() {
+    this._scenarioStart('B')
+    mqttService.runScenario_batchThenSingle()
+    setTimeout(() => {
+      this._sm.controlBatch(0)
+      setTimeout(() => this._sm.controlImmediate(1, 1), 100)
+    }, 500)
+  },
+
+  // 场景C: 指令丢包→重试成功（连接未断）
+  scenarioC() {
+    this._scenarioStart('C')
+    mqttService.runScenario_packetLoss()
+    setTimeout(() => {
+      this._sm.controlImmediate(1, 1)
+    }, 500)
+  },
+
+  // 场景D: 断连外部改变→重连全量为准（断线作废旧意图）
+  scenarioD() {
+    this._scenarioStart('D')
+    mqttService.runScenario_offlineExternalChange()
+    setTimeout(() => {
+      this._sm.controlImmediate(1, 1)
+    }, 500)
+    setTimeout(() => {
+      // 断网（清desiredState），同时物理操作2/3开
+      mqttService.simulateDisconnect({ RelaySwitch_2: 1, RelaySwitch_3: 1 })
+    }, 1500)
+    setTimeout(() => {
+      // 重连全量：1=0(开指令丢失但断线作废不补发), 2=1, 3=1
+      mqttService.simulateReconnect()
+    }, 3500)
+  },
+
+  // 场景E: 同一路开指令后断线→设备被物理关回→重连不回写旧开意图→保持关→新操作才开
+  scenarioE() {
+    this._scenarioStart('E')
+    mqttService.runScenario_sameRelayOfflineChange()
+    setTimeout(() => {
+      // 用户开relay1（指令在途）
+      this._sm.controlImmediate(1, 1)
+    }, 500)
+    setTimeout(() => {
+      // 断网：清desiredState；同时设备被物理关回0（指令没到）
+      mqttService.simulateDisconnect({ RelaySwitch_1: 0 })
+    }, 1000)
+    setTimeout(() => {
+      // 重连全量：relay1=0→不补发（旧意图已作废）→保持关
+      mqttService.simulateReconnect()
+    }, 3000)
+    setTimeout(() => {
+      // 用户重新开（新操作才下发）
+      this._sm.controlImmediate(1, 1)
+    }, 5000)
+  },
+
+  // 手动断/连
+  simulateDisconnect() { mqttService.simulateDisconnect() },
+  simulateReconnect() { mqttService.simulateReconnect() },
+
+  _cleanup() {
+    if (this._unsubState) { this._unsubState(); this._unsubState = null }
+    if (this._unsubCmd) { this._unsubCmd(); this._unsubCmd = null }
+    mqttService.onConnectionChange = null
+    mqttService.onStatusChange = null
+    mqttService.onError = null
   }
 })
