@@ -139,6 +139,52 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
+.weak-net-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: rgba(255, 255, 255, 0.95);
+  padding: 10rpx 20rpx;
+  border-radius: 32rpx;
+}
+
+.weak-net-label {
+  font-size: 22rpx;
+  color: #4b5563;
+  font-weight: 500;
+}
+
+/* 固定复现场景面板 */
+.scenario-panel {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.2);
+}
+
+.scenario-title {
+  display: block;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.8);
+  margin-bottom: 12rpx;
+}
+
+.scenario-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.scenario-btn {
+  font-size: 20rpx;
+  padding: 10rpx 20rpx;
+  background: rgba(255, 255, 255, 0.9);
+  color: #4b5563;
+  border-radius: 24rpx;
+  border: none;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
 /* ============================
    断网提示横幅
    ============================ */
@@ -630,4 +676,39 @@
   padding: 12rpx 24rpx;
   background: rgba(255, 255, 255, 0.8);
   border-radius: 24rpx;
+}
+
+/* 日志面板 */
+.log-panel {
+  margin-top: 24rpx;
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+}
+
+.log-header {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 12rpx;
+}
+
+.log-scroll {
+  max-height: 400rpx;
+  overflow: hidden;
+}
+
+.log-line {
+  font-size: 20rpx;
+  color: #6b7280;
+  font-family: monospace;
+  padding: 4rpx 0;
+  border-bottom: 1rpx solid #f3f4f6;
+  word-break: break-all;
+}
+
+.scenario-btn-primary {
+  background: linear-gradient(135deg, #f59e0b, #ef4444) !important;
+  color: #fff !important;
 }
